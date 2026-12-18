@@ -74,10 +74,16 @@ func RunAuto(ctx context.Context, only string, out io.Writer) int {
 		if only != "" && job.Name != only {
 			continue
 		}
-		if only == "" && (!job.Ready || !job.Auto) {
-			if !job.Ready {
-				fmt.Fprintf(out, "[%s] skipped: first backup must be run interactively\n", job.Name)
+		// A job's first backup is always interactive, so its big files and
+		// caches get reviewed; that holds for a job named on the command line too.
+		if !job.Ready {
+			fmt.Fprintf(out, "[%s] skipped: first backup must be run interactively (open backuper, Backup Jobs, ENTER)\n", job.Name)
+			if only != "" {
+				failures++
 			}
+			continue
+		}
+		if only == "" && !job.Auto {
 			continue
 		}
 		root, err := Locate(job)

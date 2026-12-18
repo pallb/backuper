@@ -178,3 +178,25 @@ func sleepToNextSecond() {
 	now := time.Now()
 	time.Sleep(now.Truncate(time.Second).Add(time.Second + 20*time.Millisecond).Sub(now))
 }
+
+func TestRunAutoRefusesUnreviewedJob(t *testing.T) {
+	src, root := setup(t)
+	m, _ := target.ReadMarker(root)
+	job := &config.Job{Name: "fresh", Source: src, Mode: config.ModeMirror, TargetID: m.ID, TargetHint: root, Auto: true}
+	if _, err := config.Update(func(c *config.Config) error { c.Jobs = append(c.Jobs, job); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if n := RunAuto(context.Background(), "fresh", &out); n != 1 {
+		t.Errorf("named unreviewed job: failures = %d, want 1\n%s", n, out.String())
+	}
+	if n := RunAuto(context.Background(), "", &out); n != 0 {
+		t.Errorf("--auto with unreviewed job: failures = %d, want 0", n)
+	}
+	if _, err := os.Stat(target.JobDir(root, "fresh")); err == nil {
+		t.Error("unreviewed job was backed up")
+	}
+	if !strings.Contains(out.String(), "must be run interactively") {
+		t.Errorf("no explanation printed:\n%s", out.String())
+	}
+}

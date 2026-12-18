@@ -28,7 +28,7 @@ func usage() {
 usage:
   backuper                              open the interactive UI
   backuper run --auto                   run every ready + auto job (used by the schedule)
-  backuper run <job>                    run one job now without the UI
+  backuper run <job>                    run one job now without the UI (after its first interactive run)
   backuper list                         list jobs
   backuper schedule hourly|daily|weekly install/replace the background schedule
   backuper schedule off                 remove it

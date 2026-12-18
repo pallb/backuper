@@ -59,7 +59,7 @@ and arm64 that you can copy to any Linux machine.
 ```
 backuper                          the TUI
 backuper run --auto               run every ready + auto job (what the timer does)
-backuper run <job>                run one job now, no UI
+backuper run <job>                run one job now, no UI (once its first run was done interactively)
 backuper list
 backuper schedule daily|hourly|weekly|off|status
 ```
