@@ -52,6 +52,17 @@ func startWizard(a *App) tea.Cmd {
 	return w.pickSource(a)
 }
 
+// startWizardWithTarget begins a job whose target is already chosen.
+func startWizardWithTarget(a *App, root string, m *target.Marker) tea.Cmd {
+	w := &wizard{mode: config.ModeMirror, keep: 10, root: root, marker: m, hardlinks: target.SupportsHardlinks(root)}
+	w.name = textinput.New()
+	w.name.Prompt = ""
+	w.name.TextStyle = sYellow
+	w.name.CharLimit = 40
+	a.push(w)
+	return w.pickSource(a)
+}
+
 func (w *wizard) pickSource(a *App) tea.Cmd {
 	a.push(newDirPicker("folder to back up", w.source, func(a *App, dir string) tea.Cmd {
 		w.source = dir
@@ -66,6 +77,7 @@ func (w *wizard) pickSource(a *App) tea.Cmd {
 			w.field = wfTarget
 			return w.pickTarget(a)
 		}
+		w.field = wfMode
 		return nil
 	}))
 	return nil

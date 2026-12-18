@@ -23,6 +23,7 @@ const (
 	dmFmtLabel
 	dmConfirm
 	dmWinLetter
+	dmForget
 )
 
 type pickFn func(a *App, root string, m *target.Marker) tea.Cmd
@@ -114,13 +115,15 @@ func (d *drives) Title() string {
 func (d *drives) Help() [][2]string {
 	switch d.mode {
 	case dmList:
-		h := [][2]string{{"↑↓", "move"}, {"ENTER", "use/prepare"}, {"I", "init/relabel"}, {"F", "folder as target"}}
+		h := [][2]string{{"↑↓", "move"}, {"ENTER", "use/prepare"}, {"I", "relabel"}, {"U", "unmark"}, {"F", "folder as target"}}
 		if target.IsWSL() {
 			h = append(h, [2]string{"W", "mount win drive"})
 		}
 		return append(h, [2]string{"R", "rescan"}, [2]string{"ESC", "back"})
 	case dmFS:
 		return [][2]string{{"↑↓", "choose"}, {"ENTER", "next"}, {"ESC", "cancel"}}
+	case dmForget:
+		return [][2]string{{"Y", "unmark"}, {"N", "keep"}}
 	default:
 		return [][2]string{{"ENTER", "confirm"}, {"ESC", "cancel"}}
 	}
@@ -195,6 +198,19 @@ func (d *drives) Update(a *App, msg tea.Msg) tea.Cmd {
 			m, _ := target.ReadMarker(dir)
 			return d.startInit(a, dir, m)
 		}))
+	case "u", "U":
+		if d.cursor < len(d.locs) && d.locs[d.cursor].Marker != nil {
+			id := d.locs[d.cursor].Marker.ID
+			for _, j := range a.cfg.Jobs {
+				if j.TargetID == id {
+					a.flash("job " + j.Name + " uses this target - delete that job first")
+					return nil
+				}
+			}
+			d.mode = dmForget
+		} else {
+			a.flash("not a target")
+		}
 	case "i", "I":
 		if d.cursor < len(d.locs) {
 			l := d.locs[d.cursor]
@@ -211,7 +227,8 @@ func (d *drives) Update(a *App, msg tea.Msg) tea.Cmd {
 				a.pop()
 				return d.onPick(a, l.Path, l.Marker)
 			case l.Marker != nil:
-				a.flash(fmt.Sprintf("%s is already a target (%s). I relabels it.", l.Path, l.Marker.Label))
+				a.pop()
+				return startWizardWithTarget(a, l.Path, l.Marker)
 			case l.System:
 				a.flash("system drive: press F to pick a folder on it instead")
 			default:
@@ -235,6 +252,30 @@ var fsChoices = []struct{ fs, desc string }{
 }
 
 func (d *drives) updateMode(a *App, k tea.KeyMsg) tea.Cmd {
+	if d.mode == dmForget {
+		d.mode = dmList
+		if k.String() != "y" && k.String() != "Y" {
+			return nil
+		}
+		l := d.locs[d.cursor]
+		if err := target.Forget(l.Path); err != nil {
+			a.flash("unmark failed: " + err.Error())
+			return nil
+		}
+		a.save(func(c *config.Config) error {
+			out := c.Settings.TargetFolders[:0]
+			for _, p := range c.Settings.TargetFolders {
+				if p != l.Path {
+					out = append(out, p)
+				}
+			}
+			c.Settings.TargetFolders = out
+			return nil
+		})
+		d.refresh(a)
+		a.flash(fmt.Sprintf("%s is no longer a target (its files were not touched)", l.Path))
+		return nil
+	}
 	if k.String() == "esc" {
 		d.mode = dmList
 		d.input.Blur()
@@ -408,6 +449,10 @@ func (d *drives) detail(a *App, w int) string {
 			}
 		}
 		return sBoxHot.Width(w).Render(strings.Join(l, "\n"))
+	case dmForget:
+		l := d.locs[d.cursor]
+		return sBoxHot.Width(w).Render(sWarn.Render(fmt.Sprintf("Unmark %s (%s) as a backup target?", l.Path, l.Marker.Label)) + "\n" +
+			sDim.Render("Only the .backuper marker is removed; no backup data is deleted.") + "\n" + sText.Render("[y/N]"))
 	case dmConfirm:
 		warn := sErr.Render(fmt.Sprintf("⚠ ALL DATA ON %s (%s %s) WILL BE DESTROYED", d.fmtDisk.Path, human(int64(d.fmtDisk.Size)), d.fmtDisk.Model))
 		return sBoxHot.BorderForeground(cRed).Width(w).Render(warn + "\n" + sDim.Render("will run as root:") + "\n" +
@@ -422,7 +467,11 @@ func (d *drives) detail(a *App, w int) string {
 				snap = sWarn.Render("no (mirror mode only)")
 			}
 			tips = append(tips, fmt.Sprintf("target %s · id %s · prepared %s", sYellow.Render(l.Marker.Label), l.Marker.ID, l.Marker.Created.Format("2006-01-02")),
-				"snapshot support (hard links): "+snap)
+				"snapshot support (hard links): "+snap,
+				sOK.Render("NEXT ▸ ")+sText.Render("press ENTER to create a backup job that saves to this target"))
+			if outer, om := target.Enclosing(l.Path); outer != "" {
+				tips = append(tips, sWarn.Render(fmt.Sprintf("⚠ nested inside target %q (%s) - press U to unmark one of them", om.Label, outer)))
+			}
 		} else {
 			tips = append(tips, "ENTER marks this drive as a backup target (writes a small .backuper/ folder, erases nothing).")
 		}
