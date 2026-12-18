@@ -78,6 +78,10 @@ func Init(root, label string) (*Marker, error) {
 	if !st.IsDir() {
 		return nil, fmt.Errorf("%s is not a directory", root)
 	}
+	if outer, om := Enclosing(root); outer != "" {
+		return nil, fmt.Errorf("%s is inside target %q (%s); backups for that target already go in %s",
+			root, om.Label, outer, filepath.Join(outer, "backuper"))
+	}
 	m, err := ReadMarker(root)
 	if err != nil {
 		host, _ := os.Hostname()
@@ -99,6 +103,50 @@ func Init(root, label string) (*Marker, error) {
 		"Snapshot jobs: snapshots/<date>/ - each one is a complete browsable copy.\n"
 	os.WriteFile(filepath.Join(root, markerDir, "README.txt"), []byte(readme), 0o644)
 	return m, nil
+}
+
+// Enclosing returns the nearest target strictly above path, if any. Nesting
+// targets would put one target's marker inside another's backup data.
+func Enclosing(path string) (string, *Marker) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", nil
+	}
+	for dir := filepath.Dir(abs); ; dir = filepath.Dir(dir) {
+		if m, err := ReadMarker(dir); err == nil {
+			return dir, m
+		}
+		if dir == filepath.Dir(dir) {
+			return "", nil
+		}
+	}
+}
+
+// Forget removes the target marker from root. Backup data is left alone.
+func Forget(root string) error {
+	dir := filepath.Join(root, markerDir)
+	if err := os.Remove(filepath.Join(dir, markerFile)); err != nil {
+		return err
+	}
+	os.Remove(filepath.Join(dir, "README.txt"))
+	os.Remove(dir) // only succeeds if empty
+	return nil
+}
+
+// SupportsSymlinks probes root; exFAT/FAT (also via WSL's drvfs) cannot.
+func SupportsSymlinks(root string) bool {
+	dir := filepath.Join(root, markerDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false
+	}
+	l := filepath.Join(dir, ".symlinktest")
+	os.Remove(l)
+	defer os.Remove(l)
+	if err := os.Symlink("target.json", l); err != nil {
+		return false
+	}
+	dest, err := os.Readlink(l)
+	return err == nil && dest == "target.json"
 }
 
 // SupportsHardlinks probes root, which snapshot mode needs to be cheap.

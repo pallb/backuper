@@ -96,7 +96,12 @@ func rsyncFlags(dest string) []string {
 		// No symlinks, no permissions, 2s timestamp resolution.
 		return []string{"-rt", "--modify-window=2"}
 	case "9p", "drvfs", "ntfs", "ntfs3", "fuseblk", "cifs":
-		return []string{"-rlt"}
+		// Windows drives: NTFS keeps symlinks, exFAT/FAT behind drvfs don't,
+		// and rsync would report every symlink as an error.
+		if target.SupportsSymlinks(dest) {
+			return []string{"-rlt", "--modify-window=1"}
+		}
+		return []string{"-rt", "--modify-window=2"}
 	default:
 		return []string{"-aH"}
 	}
@@ -186,7 +191,11 @@ func Run(ctx context.Context, job *config.Job, root string, onProgress func(Prog
 	stamp := time.Now().Format(stampFmt)
 
 	args := rsyncFlags(root)
-	args = append(args, "--info=progress2,stats2,name1", "--no-inc-recursive", "--partial")
+	// No --partial: local copies are whole-file anyway, so it can't resume
+	// anything, and on interrupt it would rename the truncated fragment over
+	// the good copy in a mirror's current/. Without it the temp file is
+	// discarded and the previous version stays in place.
+	args = append(args, "--info=progress2,stats2,name1", "--no-inc-recursive")
 	excl, err := writeExcludes(job)
 	if err != nil {
 		return fail(err)

@@ -71,6 +71,9 @@ func TestMirror(t *testing.T) {
 	if !sawProgress {
 		t.Error("no progress callbacks")
 	}
+	if log, _ := os.ReadFile(r.LogPath); strings.Contains(string(log), "--partial") {
+		t.Error("--partial would leave truncated files in current/ on interrupt")
+	}
 	if r.Files != 2 {
 		t.Errorf("files transferred = %d, want 2", r.Files)
 	}

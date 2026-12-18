@@ -71,3 +71,29 @@ func TestDisksNeverOfferSystemDisks(t *testing.T) {
 		}
 	}
 }
+
+func TestNestedTargetsRefusedAndForget(t *testing.T) {
+	outer := t.TempDir()
+	if _, err := Init(outer, "OUTER"); err != nil {
+		t.Fatal(err)
+	}
+	inner := outer + "/backuper"
+	if _, err := Init(inner, "INNER"); err == nil || !strings.Contains(err.Error(), "inside target") {
+		t.Fatalf("nested init allowed: %v", err)
+	}
+	if dir, m := Enclosing(inner + "/x/y"); dir != outer || m.Label != "OUTER" {
+		t.Errorf("Enclosing = %s %v", dir, m)
+	}
+	if dir, _ := Enclosing(outer); dir != "" {
+		t.Errorf("a target encloses itself: %s", dir)
+	}
+	if err := Forget(outer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadMarker(outer); err == nil {
+		t.Error("marker still present")
+	}
+	if _, err := Init(inner, "INNER"); err != nil {
+		t.Errorf("init after forget: %v", err)
+	}
+}
